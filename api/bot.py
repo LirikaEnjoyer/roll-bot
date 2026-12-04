@@ -2,14 +2,17 @@ import json
 import os
 import random
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
 TOKEN = os.environ.get("BOT_TOKEN", "")
 SECRET = os.environ.get("WEBHOOK_SECRET", "")
 
+
+
 # Особые ответы для /howgay: ник (маленькими буквами, без @) -> процент
 HOWGAY_FIXED = {
-    "herodont": 100,
+    
 }
 
 HELP = (
@@ -19,7 +22,9 @@ HELP = (
     "/roll 10 20 — число от 10 до 20\n"
     "/roll пицца суши роллы — случайное слово из списка\n"
     "/roll идти в кино, сидеть дома — варианты через запятую\n"
-    "/howgay — случайный процент"
+    "/howgay — случайный процент\n"
+    "/d20 — бросок двадцатигранного кубика\n"
+
 )
 
 
@@ -38,6 +43,31 @@ def is_int(s):
         return True
     except ValueError:
         return False
+
+
+def send_photo(chat_id, photo_url, caption):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
+    data = json.dumps(
+        {"chat_id": chat_id, "photo": photo_url, "caption": caption}
+    ).encode()
+    req = urllib.request.Request(
+        url, data=data, headers={"Content-Type": "application/json"}
+    )
+    urllib.request.urlopen(req, timeout=8)
+
+
+def photo_reply(text, user_id):
+    """Команды, которые отвечают картинкой. Возвращает (путь_к_картинке, подпись) или None."""
+    parts = text.split()
+    if not parts:
+        return None
+    command = parts[0].split("@")[0].lower()
+
+    if command == "/d20":
+        n = random.randint(1, 20)
+        return f"d20/{n}.png", f"🎲 d20: {n}"
+
+   
 
 
 def build_reply(text, username=None):
@@ -105,9 +135,20 @@ class handler(BaseHTTPRequestHandler):
             chat_id = (message.get("chat") or {}).get("id")
 
             username = (message.get("from") or {}).get("username")
-            reply = build_reply(text, username) if chat_id else None
-            if reply:
-                send_message(chat_id, reply)
+            user_id = (message.get("from") or {}).get("id")
+            photo = photo_reply(text, user_id) if chat_id else None
+            if photo:
+                path, caption = photo
+                host = self.headers.get("x-forwarded-host") or self.headers.get("Host")
+                try:
+                    send_photo(chat_id, f"https://{host}/{path}", caption)
+                except Exception as e:
+                    print("photo error:", e)
+                    send_message(chat_id, caption)
+            else:
+                reply = build_reply(text, username) if chat_id else None
+                if reply:
+                    send_message(chat_id, reply)
         except Exception as e:
             print("error:", e)
 
